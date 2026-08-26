@@ -5,7 +5,7 @@ no build tag to switch back.
 
 ## Requirements
 
-- Go 1.25+
+- Go 1.27+
 - PostgreSQL 16 or newer (the `IS JSON` predicate is used); the bundled compose
   file pins **18**
 - `pg_dump` / `psql`, but only if you use the backup feature — they do not have

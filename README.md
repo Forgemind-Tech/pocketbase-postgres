@@ -13,8 +13,8 @@ curl -fsSL https://raw.githubusercontent.com/Forgemind-Tech/pocketbase-postgres/
 [![PostgreSQL 18](https://img.shields.io/badge/PostgreSQL-18-336791?logo=postgresql&logoColor=white)](POSTGRES.md)
 [![MIT license](https://img.shields.io/github/license/Forgemind-Tech/pocketbase-postgres)](LICENSE.md)
 
-Releases are versioned `<upstream version>-pg.<fork release>`, so `v0.39.11-pg.2`
-is the second release of this fork against upstream PocketBase v0.39.11. See the
+Releases are versioned `<upstream version>-pg.<fork release>`, so `v0.40.1-pg.1`
+is the first release of this fork against upstream PocketBase v0.40.1. See the
 [latest release](https://github.com/Forgemind-Tech/pocketbase-postgres/releases/latest)
 for what changed.
 
@@ -75,7 +75,7 @@ byte-identical to upstream so that pulling their changes never conflicts there.
 **To run it:** Docker, and nothing else. The bundle below brings its own
 PostgreSQL.
 
-**To build from source or use it as a Go library:** [Go 1.25+](https://go.dev/doc/install)
+**To build from source or use it as a Go library:** [Go 1.27+](https://go.dev/doc/install)
 and a PostgreSQL 16 or newer server (the `IS JSON` predicate is used; the bundled
 compose file pins 18).
 
@@ -397,7 +397,7 @@ and the command prints how to delete it once you are satisfied.
 To move to a specific release:
 
 ```bash
-sh install.sh --update --tag v0.39.11-pg.2
+sh install.sh --update --tag v0.40.1-pg.1
 ```
 
 If you wrote the compose file yourself:
