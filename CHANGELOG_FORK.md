@@ -12,6 +12,78 @@ See [POSTGRES.md](POSTGRES.md) for how the port actually works.
 
 ## Upstream merges
 
+### v0.40.0 / v0.40.1 — partially merged
+
+Upstream's biggest change in years: the migration to `encoding/json/v2` and a
+minimum Go of 1.27.0, touching 148 Go files.
+
+**Taken**
+
+- `encoding/json/v2` throughout, and Go 1.27. Not optional - 120 upstream files
+  import it, interleaved with everything else in the release.
+- `DELETE /api/logs` and the new `maxDataSize` log setting. The endpoint calls
+  `AuxVacuum()`, which this fork had already adapted to Postgres, so it needed
+  no changes.
+- `Record.GetInt64()`, `Store.Keys()`, `filesystem.NewWriter()` and the
+  `OnNewWriter`/`OnDelete` filesystem hooks.
+- `Cross-Origin-Opener-Policy: same-origin` in the default security headers.
+- Console command errors now propagate a non-zero exit status. Previously
+  `pocketbase <unknown-command>` exited 0; it now exits 1. Every other failing
+  case already exited non-zero, so this is narrower than upstream's warning
+  suggests - `./pocketbase x && y` is the only pattern affected.
+- `ui/**` matches upstream v0.40.1 exactly.
+
+**Deliberately not taken**
+
+- `modernc.org/sqlite` 1.57.0 and the `_defensive=1` DSN pragma. The pragma is
+  the *entire* upstream change to `core/db_connect.go`.
+- `core/backup.go`, `core/backup_create.go` and the rest of upstream's backup
+  restructure (`base_backup.go` -> `backup_restore.go`). Their headline fix,
+  "backups no longer transaction lock the database", solves a SQLite problem
+  this fork already solves differently with `pg_dump` and deferred deletion.
+- The `dataDBFilename`/`auxDBFilename` constants - SQLite paths only.
+- `modernc_versions_check.go`, still deleted.
+- `CHANGELOG_16_22.md`, `CHANGELOG_08_15.md`, `CHANGELOG_23_39.md` - not in this fork.
+- Upstream's `tests/app.go` addition, which is 100% commented-out code.
+
+**Behaviour changes worth knowing about**
+
+All three come from json/v2 and are silent - the code compiles either way.
+
+1. **API responses are no longer HTML-escaped.** A `<` in stored data used to
+   come back as `\u003c`; it now comes back as `<`. Same for `>` and `&`. Still
+   valid JSON, but it matters to anything doing naive string matching on the
+   escaped form, or embedding a response into HTML without escaping.
+2. **Empty arrays serialise as `[]`, not `null`.** `oauth2.providers`,
+   `passwordAuth.identityFields`, `exceptDomains` and `onlyDomains` all changed.
+3. **Empty maps serialise as `{}`, not `null`.** Seen on the mailer message's
+   `attachments` and `inlineAttachments`.
+
+Five tests failed on the first full run for the first two reasons and were
+updated to match upstream's own new expectations.
+
+The third only appeared after the fork's own test files were moved onto the v2
+path. Go 1.27 keeps the **old** v1 semantics for `encoding/json`, so a test that
+builds its expected value with v1 while the code under test emits v2 can pass
+for the wrong reason. Fourteen test files were still importing v1; aligning them
+with upstream is what surfaced the nil-map change.
+
+`core/json_v2_postgres_test.go` was added to pin the JSON behaviour at the
+storage boundary: this fork stores JSON in Postgres `JSONB`, so values make a
+round trip through the driver and the server's JSON parser that upstream never
+exercises. It covers unicode, HTML characters, escapes, deep nesting, big
+integers and empty containers.
+
+**Known unrelated bug found while testing**
+
+Filtering a multi-value field with `~` fails on Postgres:
+`operator does not exist: jsonb ~~* text`. The resolver emits a plain `ILIKE`
+against the JSONB column instead of a multi-match subquery. Verified to be
+**pre-existing** - it reproduces on master without this merge - so it was left
+for a separate fix.
+
+---
+
 ### v0.39.11 — partially merged
 
 Upstream changed **no Go source at all** in this release; it is entirely UI,

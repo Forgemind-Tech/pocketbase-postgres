@@ -4,7 +4,7 @@
 #   docker buildx imagetools inspect <image> --format '{{.Manifest.Digest}}'
 
 # ---- build ----------------------------------------------------------------
-FROM golang:1.25-alpine@sha256:3eb6c2b3db8d55e38537302edb510b4417f8a115efbd5906d131ceba9468e29a AS build
+FROM golang:1.27-alpine@sha256:4c9fe60190a2a3350ddc51de80d0224b8a6698d12bdfc999fee45ea9d6c46dbc AS build
 
 WORKDIR /src
 
