@@ -3,7 +3,7 @@ package search
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -140,7 +140,7 @@ func TestProviderSort(t *testing.T) {
 		Sort(initialSort).
 		AddSort(SortField{"test3", SortDesc})
 
-	encoded, _ := json.Marshal(p.sort)
+	encoded, _ := json.Marshal(p.sort, json.Deterministic(true))
 	expected := `[{"name":"test1","direction":"ASC"},{"name":"test2","direction":"ASC"},{"name":"test3","direction":"DESC"}]`
 
 	if string(encoded) != expected {
@@ -155,7 +155,7 @@ func TestProviderFilter(t *testing.T) {
 		Filter(initialFilter).
 		AddFilter("test3")
 
-	encoded, _ := json.Marshal(p.filter)
+	encoded, _ := json.Marshal(p.filter, json.Deterministic(true))
 	expected := `["test1","test2","test3"]`
 
 	if string(encoded) != expected {
@@ -248,12 +248,12 @@ func TestProviderParse(t *testing.T) {
 				t.Fatalf("Expected perPage %v, got %v", s.expectPerPage, p.perPage)
 			}
 
-			encodedSort, _ := json.Marshal(p.sort)
+			encodedSort, _ := json.Marshal(p.sort, json.Deterministic(true))
 			if string(encodedSort) != s.expectSort {
 				t.Fatalf("Expected sort %v, got \n%v", s.expectSort, string(encodedSort))
 			}
 
-			encodedFilter, _ := json.Marshal(p.filter)
+			encodedFilter, _ := json.Marshal(p.filter, json.Deterministic(true))
 			if string(encodedFilter) != s.expectFilter {
 				t.Fatalf("Expected filter %v, got \n%v", s.expectFilter, string(encodedFilter))
 			}
@@ -455,7 +455,7 @@ func TestProviderExecNonEmptyQuery(t *testing.T) {
 				t.Fatalf("Expected resolver.Update to be called %d, got %d", 1, testResolver.UpdateQueryCalls)
 			}
 
-			encoded, _ := json.Marshal(result)
+			encoded, _ := json.Marshal(result, json.Deterministic(true))
 			if string(encoded) != s.expectResult {
 				t.Fatalf("Expected result %v, got \n%v", s.expectResult, string(encoded))
 			}
@@ -724,7 +724,7 @@ func TestProviderParseAndExec(t *testing.T) {
 				t.Fatalf("Expected %d db queries, got %d: \n%v", expectedQueries, len(testDB.CalledQueries), testDB.CalledQueries)
 			}
 
-			encoded, _ := json.Marshal(result)
+			encoded, _ := json.Marshal(result, json.Deterministic(true))
 			if string(encoded) != s.expectResult {
 				t.Fatalf("Expected result \n%v\ngot\n%v", s.expectResult, string(encoded))
 			}
