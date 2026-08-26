@@ -167,6 +167,124 @@ valid_tag() {
     return 0
 }
 
+# Is a TCP port already taken on this host? A server usually runs other apps -
+# including other Postgres or PocketBase stacks - so 8090 is not automatically
+# ours.
+#
+# Cheap checks first: Docker's own published ports, then the host's listener
+# table. Tool flags differ between Linux, macOS and Git Bash on Windows, so the
+# patterns stay deliberately loose.
+port_in_use_fast() {
+    _p="$1"
+
+    # another container already publishing it
+    if docker ps --format '{{.Ports}}' 2>/dev/null \
+        | tr ',' '\n' | grep -qE "(^|[:[:space:]])${_p}->"; then
+        return 0
+    fi
+
+    if command -v ss >/dev/null 2>&1; then
+        ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]${_p}$" && return 0
+    fi
+
+    if command -v netstat >/dev/null 2>&1; then
+        # -an is the one form every netstat understands
+        netstat -an 2>/dev/null \
+            | grep -iE "[:.]${_p}[[:space:]].*listen" >/dev/null 2>&1 && return 0
+    fi
+
+    return 1
+}
+
+# The authoritative check: ask Docker to publish the port the same way the stack
+# will. This is the only test that cannot be fooled by a missing or differently
+# flavoured netstat, so the chosen port always goes through it.
+port_available() {
+    _p="$1"
+
+    port_in_use_fast "$_p" && return 1
+
+    docker run --rm -p "${_p}:1" --entrypoint true alpine:3.24 >/dev/null 2>&1
+}
+
+# next free port above $1, so a clash message can suggest something usable.
+# Uses only the cheap checks - a suggestion does not warrant starting 40
+# throwaway containers.
+suggest_port() {
+    _try="$1"
+    _n=0
+    while [ "$_n" -lt 40 ]; do
+        _try=$((_try + 1))
+        _n=$((_n + 1))
+        if valid_port "$_try" && ! port_in_use_fast "$_try"; then
+            printf '%s\n' "$_try"
+            return 0
+        fi
+    done
+    printf '\n'
+}
+
+# valid AND not already in use
+valid_free_port() {
+    valid_port "$1" || return 1
+    port_available "$1"
+}
+
+# next free port above $1, so a clash message can suggest something usable
+suggest_port() {
+    _try="$1"
+    _n=0
+    while [ "$_n" -lt 40 ]; do
+        _try=$((_try + 1))
+        _n=$((_n + 1))
+        if valid_port "$_try" && port_available "$_try"; then
+            printf '%s\n' "$_try"
+            return 0
+        fi
+    done
+    printf '\n'
+}
+
+# Compose derives the project name from the directory name when the compose file
+# does not set one. Two installs in different places but with the same directory
+# name - and ./pocketbase is the default - therefore become the SAME project:
+# the second adopts the first's containers and volumes and silently shares its
+# database. Pinning COMPOSE_PROJECT_NAME in .env prevents that; it also takes
+# precedence over a "name:" inside a compose file.
+sanitize_project_name() {
+    printf '%s\n' "$1" \
+        | tr '[:upper:]' '[:lower:]' \
+        | sed 's/[^a-z0-9_-]/-/g; s/^[^a-z0-9]*//; s/-*$//'
+}
+
+# a project name not already claimed by a DIFFERENT directory on this host
+unique_project_name() {
+    _base="$(sanitize_project_name "$1")"
+    [ -n "$_base" ] || _base="pocketbase"
+    _here="$(pwd)"
+
+    _candidate="$_base"
+    _i=1
+    while [ "$_i" -lt 50 ]; do
+        _owner="$($COMPOSE ls --all --format json 2>/dev/null \
+            | tr '{' '\n' | grep -F "\"Name\":\"$_candidate\"" | head -1)"
+        if [ -z "$_owner" ]; then
+            printf '%s\n' "$_candidate"
+            return 0
+        fi
+        case "$_owner" in
+            *"$_here"*)
+                # already ours - reuse it
+                printf '%s\n' "$_candidate"
+                return 0
+                ;;
+        esac
+        _i=$((_i + 1))
+        _candidate="$_base-$_i"
+    done
+    printf '%s\n' "$_base-$$"
+}
+
 # Decide the uid:gid the app runs as. It has to own pb_data, pb_hooks,
 # pb_migrations and pb_public, because those are bind-mounted from this
 # directory rather than kept in a named volume.
@@ -406,8 +524,9 @@ cat > compose.yaml <<'COMPOSE_EOF'
 # Settings live in .env next to this file. Your uploads, hooks, migrations and
 # static files are the pb_* directories next to it - edit them directly.
 #
-# note: no "name:" here on purpose - Compose then uses this directory's name as
-# the project name, so separate installs on one host stay separate.
+# note: no "name:" here on purpose - the project name is pinned through
+# COMPOSE_PROJECT_NAME in .env, which takes precedence over this file and
+# keeps separate installs isolated even if their directories share a name.
 
 services:
   postgres:
@@ -559,6 +678,39 @@ migrate_to_bind_mounts() {
     say "    docker volume rm $_vol"
 }
 
+# The project name Compose currently uses for THIS directory, read back from a
+# container's own label rather than inferred from the directory name.
+#
+# Path strings are not comparable across platforms - Git Bash reports /tmp/x
+# where Compose reports C:\...\x - so this asks Docker instead of matching text.
+current_project_name() {
+    _cid="$($COMPOSE ps -aq 2>/dev/null | sed -n '1p')"
+    [ -n "$_cid" ] || return 0
+    docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$_cid" 2>/dev/null
+}
+
+# An install made before the project name was pinned relies on Compose deriving
+# it from the directory name. Record whatever it resolves to today, so a later
+# rename - or another install whose directory happens to match - cannot take
+# over its containers and volumes.
+#
+# Deliberately NOT unique_project_name: changing the name here would orphan the
+# running stack.
+pin_project_name() {
+    if grep -q "^COMPOSE_PROJECT_NAME=" .env 2>/dev/null; then
+        return 0
+    fi
+
+    _current="$(current_project_name)"
+    if [ -z "$_current" ]; then
+        _current="$(sanitize_project_name "$(basename "$(pwd)")")"
+    fi
+    [ -n "$_current" ] || return 0
+
+    set_env_var COMPOSE_PROJECT_NAME "$_current"
+    say "  pinned the Compose project name as '$_current' (it was implicit before)"
+}
+
 # ------------------------------------------------------------- resources ----
 if [ "$DO_RESOURCES" = "1" ]; then
     if [ -f compose.yaml ]; then
@@ -612,6 +764,8 @@ if [ "$DO_UPDATE" = "1" ]; then
     fi
 
     [ -f .env ] || die "no .env next to compose.yaml - cannot tell which image to update"
+
+    pin_project_name
 
     say "updating the install in $(pwd)"
     say ""
@@ -674,7 +828,7 @@ fi
 if interactive; then
     ask       INSTALL_DIR "Install directory" "$INSTALL_DIR"
     ask_valid PB_PORT     "Port for the dashboard and API" "$PB_PORT" \
-              valid_port "port must be a number between 1 and 65535"
+              valid_free_port "that port is invalid or already in use on this host"
     ask_valid DB_USER     "Database user" "$DB_USER" \
               valid_ident "use letters, digits and underscore, not starting with a digit"
     ask_valid DB_NAME     "Database name" "$DB_NAME" \
@@ -685,6 +839,13 @@ if interactive; then
               valid_tag "tags may contain letters, digits, dot, dash and underscore"
 else
     valid_port "$PB_PORT"   || die "port must be a number between 1 and 65535 (got '$PB_PORT')"
+    if ! port_available "$PB_PORT"; then
+        _free="$(suggest_port "$PB_PORT")"
+        if [ -n "$_free" ]; then
+            die "port $PB_PORT is already in use on this host - try --port $_free"
+        fi
+        die "port $PB_PORT is already in use on this host - pick another with --port"
+    fi
     valid_ident "$DB_USER"  || die "invalid database user '$DB_USER'"
     valid_ident "$DB_NAME"  || die "invalid database name '$DB_NAME'"
     valid_tag "$IMAGE_TAG"  || die "invalid image tag '$IMAGE_TAG'"
@@ -725,6 +886,12 @@ fi
 # to it.
 detect_ids
 ensure_dirs
+
+# Pin the Compose project name. Without this, Compose names the project
+# after this directory, and a second install in a directory with the same
+# name would adopt this one's containers and volumes.
+PROJECT_NAME="$(unique_project_name "$(basename "$(pwd)")")"
+
 write_compose
 
 umask 077
@@ -735,6 +902,11 @@ cat > .env <<ENV_EOF
 POSTGRES_USER=$DB_USER
 POSTGRES_DB=$DB_NAME
 POSTGRES_PASSWORD=$DB_PASS
+
+# Isolates this install from any other Compose project on the host,
+# including other PocketBase or Postgres stacks. Changing it after the
+# first start orphans the existing containers and volumes.
+COMPOSE_PROJECT_NAME=$PROJECT_NAME
 
 PB_IMAGE=$REPO_IMAGE:$IMAGE_TAG
 PB_PORT=$PB_PORT
@@ -818,6 +990,7 @@ say "   directory : $(pwd)"
 say "   timezone  : $TZ_NAME"
 say "   limits    : app ${PB_MEM}/${PB_CPU}cpu, database ${PG_MEM}/${PG_CPU}cpu"
 say "   runs as   : uid $PB_UID, gid $PB_GID"
+say "   project   : $PROJECT_NAME"
 say ""
 say " Edit these directly - no dashboard needed:"
 say ""

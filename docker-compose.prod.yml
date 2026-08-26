@@ -9,6 +9,12 @@
 #
 # See POSTGRES.md for backups, failover and the connection settings.
 
+# Running more than one of these on a host? Set COMPOSE_PROJECT_NAME in .env
+# to something unique per deployment. It overrides the name below, and
+# without it two stacks would share containers, networks and volumes.
+#
+# The database is deliberately NOT published to the host, so it cannot
+# collide with other Postgres containers or a Postgres installed natively.
 name: pocketbase
 
 services:

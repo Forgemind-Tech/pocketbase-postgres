@@ -242,6 +242,56 @@ id -g
 Put those two numbers in `.env` as `PB_UID` and `PB_GID`, then
 `docker compose up -d`.
 
+### Running alongside other apps
+
+A server usually has other things on it — including other Postgres containers.
+This stack is built to sit beside them.
+
+**The database never touches a host port.** Postgres is not published: only the
+app reaches it, over a private Compose network. So it cannot collide with
+another Postgres container, or with one installed directly on the host, no
+matter what port they use.
+
+**Only the dashboard port has to be free.** `install.sh` checks it before
+writing anything, and tells you the next free one if it is taken:
+
+```
+error: port 8090 is already in use on this host - try --port 8091
+```
+
+**Each install is its own Compose project.** `install.sh` pins
+`COMPOSE_PROJECT_NAME` in `.env`, so containers, networks and volumes stay
+separate from every other stack.
+
+This matters more than it looks. Compose names a project after its directory
+when nothing else says otherwise, and `./pocketbase` is the default — so two
+installs at `/srv/siteA/pocketbase` and `/srv/siteB/pocketbase` would both be
+called `pocketbase`, and **the second would adopt the first's containers and
+database**. Pinning the name prevents that.
+
+Running several instances is then just a different directory and port each time:
+
+```bash
+sh install.sh --dir /srv/siteA/pocketbase --port 8090
+```
+
+```bash
+sh install.sh --dir /srv/siteB/pocketbase --port 8091
+```
+
+Older installs are upgraded in place: `sh install.sh --update` records the name
+the stack already uses, without changing it.
+
+> [!NOTE]
+> Changing `COMPOSE_PROJECT_NAME` after the first start orphans the existing
+> containers and volumes — the data is still there, under the old name, but the
+> stack will come up empty. Pick it once and leave it.
+
+**Using a Postgres you already run.** If you would rather not start another
+database, point the app at an existing server with `PB_DB_URL` in `.env` and
+remove the `postgres` service from `compose.yaml`. It needs its own database and
+a user that can create tables — see [POSTGRES.md](POSTGRES.md).
+
 ### Putting it on the internet
 
 The bundle publishes port 8090 over plain HTTP, which is fine behind a proxy and
