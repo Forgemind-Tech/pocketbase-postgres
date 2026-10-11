@@ -1,6 +1,13 @@
 module github.com/pocketbase/pocketbase
 
-go 1.27
+// 1.27.2 rather than upstream's "1.27", which a 1.27.0 toolchain satisfies.
+// Go 1.27.2 carries net/http security fixes, including a DoS that can affect
+// PocketBase applications, so an older toolchain must be a build error rather
+// than a silently unpatched binary.
+//
+// A separate "toolchain" directive is redundant once this line carries the
+// patch version - "go mod tidy" removes it - so do not re-add one.
+go 1.27.2
 
 require (
 	github.com/disintegration/imaging v1.6.2

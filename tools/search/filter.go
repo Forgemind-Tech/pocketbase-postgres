@@ -186,7 +186,38 @@ const numericTextRegex = `^-?[0-9]+(\.[0-9]+)?$`
 // isJSONExtract reports whether the operand is a json path extraction, which
 // always resolves to text (see dbutils.JSONExtract).
 func isJSONExtract(r *ResolverResult) bool {
+	if r.Numeric {
+		return false // already a number, nothing to coerce
+	}
 	return strings.Contains(r.Identifier, "#>>")
+}
+
+// numericJSONExtract wraps a json extraction so that it can be used in a
+// numeric context. The extraction resolves to text, and Postgres will not
+// implicitly cast text to a number, so an unguarded cast would fail on any
+// non-numeric value. Falling back to NULL mirrors SQLite, where such a value
+// simply did not match instead of erroring.
+func numericJSONExtract(identifier string) string {
+	return fmt.Sprintf(
+		`(CASE WHEN (%s) ~ '%s' THEN (%s)::numeric ELSE NULL END)`,
+		identifier, numericTextRegex, identifier,
+	)
+}
+
+// NumericOperand returns an identifier usable where SQL expects a number.
+// A json path extraction is coerced; anything else is returned unchanged.
+//
+// Used by the token functions, whose arguments reach SQL as bare function
+// arguments rather than as one side of a comparison, so the comparison-time
+// casting below never sees them.
+func NumericOperand(r *ResolverResult) string {
+	if r != nil && isJSONExtract(r) {
+		return numericJSONExtract(r.Identifier)
+	}
+	if r == nil {
+		return ""
+	}
+	return r.Identifier
 }
 
 // castJSONExtractToNumeric numerically compares a json extraction when the
@@ -196,10 +227,7 @@ func castJSONExtractToNumeric(target, other *ResolverResult) {
 		return
 	}
 
-	target.Identifier = fmt.Sprintf(
-		`(CASE WHEN (%s) ~ '%s' THEN (%s)::numeric ELSE NULL END)`,
-		target.Identifier, numericTextRegex, target.Identifier,
-	)
+	target.Identifier = numericJSONExtract(target.Identifier)
 }
 
 // bareParamRegex matches an identifier that is nothing but a placeholder.

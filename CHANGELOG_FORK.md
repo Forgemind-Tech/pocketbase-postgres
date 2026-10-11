@@ -146,13 +146,13 @@ round trip through the driver and the server's JSON parser that upstream never
 exercises. It covers unicode, HTML characters, escapes, deep nesting, big
 integers and empty containers.
 
-**Known unrelated bug found while testing**
+**Pre-existing bugs found while testing**
 
-Filtering a multi-value field with `~` fails on Postgres:
-`operator does not exist: jsonb ~~* text`. The resolver emits a plain `ILIKE`
-against the JSONB column instead of a multi-match subquery. Verified to be
-**pre-existing** - it reproduces on master without this merge - so it was left
-for a separate fix.
+Two filter failures were found while verifying this merge, both confirmed
+pre-existing by reproducing them on the published `v0.40.1-pg.1`:
+`operator does not exist: jsonb ~~* text` when filtering a multi-value field,
+and `function radians(text) does not exist` for `geoDistance()` over a geoPoint
+field. Both are now fixed - see "Postgres type casts in filters" below.
 
 ---
 
@@ -215,6 +215,45 @@ Cherry-picked rather than merged wholesale.
 
 ## Fork changes
 
+### Postgres type casts in filters
+
+Postgres is strictly typed where SQLite is not, and this fork stores several
+field types in `jsonb` columns that upstream keeps as `TEXT`:
+`json`, `geoPoint`, and the multi-value forms of `select`, `relation` and
+`file`. Extracting from `jsonb` yields `text`, and Postgres will not implicitly
+cast it, so SQL that expected another type failed outright.
+
+Two user-visible filter bugs came from that, both fixed:
+
+- **`geoDistance()` over a geoPoint field** produced `radians(text)` and failed
+  with `function radians(text) does not exist`. The token function now coerces
+  its arguments through `NumericOperand`, which wraps a json extraction in a
+  guarded numeric cast. A non-numeric value yields NULL rather than an error,
+  matching SQLite, where such a value simply did not match.
+- **Comparing a multi-value field** produced `[[table.tags]] ILIKE $1` against a
+  `jsonb` column and failed with `operator does not exist: jsonb ~~* text`.
+  Every jsonb-backed field now resolves to a text extraction, not just
+  `FieldTypeJSON`, which restores upstream's behaviour of matching against the
+  serialized json. `tags = 'a'` was broken the same way and is fixed with it.
+
+Whether a field is jsonb-backed is read from its own `ColumnType`, so a future
+jsonb field type is covered without touching the resolver. Single-value
+`select`/`relation`/`file` stay `TEXT` and are deliberately left unwrapped.
+
+`ResolverResult.Numeric` was added as part of this. The text/numeric decision is
+made by looking for `#>>` in the identifier, and an expression that merely
+*contains* an extraction - `geoDistance()` over a geoPoint field - is already a
+number; casting it again emitted a regex test against a double and failed with
+`operator does not exist: double precision ~ unknown`. The flag lets such an
+expression opt out.
+
+Two behaviours are intentionally unchanged: `:each` keeps its all-of (`=`) and
+any-of (`?=`) element semantics, and json path comparisons keep the existing
+numeric coercion. One small divergence from upstream is unavoidable: `jsonb`
+normalizes its text form, so a serialized array reads `["a", "c"]` where SQLite
+stored `["a","c"]`. Only patterns spanning the separator are affected.
+
+See `core/postgres_filter_casts_test.go`.
 ### Connection pools
 
 Reads and writes use separate pools, sized as a set to fit a stock Postgres

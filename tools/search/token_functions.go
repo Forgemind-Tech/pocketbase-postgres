@@ -107,13 +107,19 @@ var TokenFunctions = map[string]func(
 			resolvedArgs[i] = resolved
 		}
 
-		lonA := resolvedArgs[0].Identifier
-		latA := resolvedArgs[1].Identifier
-		lonB := resolvedArgs[2].Identifier
-		latB := resolvedArgs[3].Identifier
+		// A geoPoint is stored as jsonb here, so "loc.lon" resolves to a json
+		// path extraction, which is text. Postgres has no radians(text) and will
+		// not implicitly cast, so the arguments are coerced to numbers first.
+		// Plain columns and bound parameters pass through unchanged.
+		lonA := NumericOperand(resolvedArgs[0])
+		latA := NumericOperand(resolvedArgs[1])
+		lonB := NumericOperand(resolvedArgs[2])
+		latB := NumericOperand(resolvedArgs[3])
 
 		return &ResolverResult{
 			NullFallback: NullFallbackDisabled,
+			// the whole expression evaluates to a distance in km
+			Numeric: true,
 			// The clamping prevents floating point rounding errors for values like
 			// "1.0002" that can occur when comparing identical points, which would
 			// otherwise make acos() return NULL/NaN.

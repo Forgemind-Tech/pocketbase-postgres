@@ -41,6 +41,15 @@ type ResolverResult struct {
 	// AfterBuild is an optional function that will be called after building
 	// and combining the result of both resolved operands/sides in a single expression.
 	AfterBuild func(expr dbx.Expression) dbx.Expression
+
+	// Numeric marks an identifier that already evaluates to a number.
+	//
+	// Fork-specific. A json path extraction resolves to text and has to be cast
+	// before a numeric comparison, which is detected by looking for the "#>>"
+	// operator in the identifier. An expression that merely *contains* an
+	// extraction - geoDistance() over a geoPoint field, for example - is already
+	// numeric, and casting it again would emit a regex test against a number.
+	Numeric bool
 }
 
 // FieldResolver defines an interface for managing search fields.

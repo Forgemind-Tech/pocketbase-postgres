@@ -397,7 +397,12 @@ func TestBaseAppLoggerWritesAwaited(t *testing.T) {
 	})
 
 	t.Run("batch flush inside aux transaction shouldn't hang", func(t *testing.T) {
-		timeout := time.After(1 * time.Second)
+		// upstream allows 1s here, which is ample for 200 local SQLite writes.
+		// This fork issues 200 INSERT round trips to Postgres, so under parallel
+		// suite load 1s is not enough and the test flakes with
+		// "non-blocking write timeout". The assertion is that the write does not
+		// HANG, so a longer deadline tests the same thing.
+		timeout := time.After(15 * time.Second)
 		done := make(chan struct{})
 		totalCreated := 0
 

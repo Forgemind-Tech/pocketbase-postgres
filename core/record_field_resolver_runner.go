@@ -830,11 +830,28 @@ func (r *runner) finalizeActivePropsProcessing(collection *Collection, prop stri
 		}
 	}
 
-	// wrap in json_extract to ensure that top-level primitives
-	// stored as json work correctly when compared to their SQL equivalent
-	// (https://github.com/pocketbase/pocketbase/issues/4068)
-	if field.Type() == FieldTypeJSON {
-		result.NullFallback = search.NullFallbackDisabled
+	// Wrap in a json extraction to ensure that top-level primitives stored as
+	// json work correctly when compared to their SQL equivalent
+	// (https://github.com/pocketbase/pocketbase/issues/4068).
+	//
+	// This fork extends it to every jsonb-backed field, not just FieldTypeJSON.
+	// Upstream stores multi-value select/relation/file and geoPoint values as
+	// json in a TEXT column, so comparing the bare column against a string works
+	// there. Here those columns are jsonb, and Postgres has no jsonb-to-text
+	// comparison operators, so "tags ~ 'a'" failed with
+	// "operator does not exist: jsonb ~~* text". Extracting to text restores the
+	// upstream behaviour of matching against the serialized json.
+	//
+	// Note that jsonb normalizes its text form, so the serialized value reads
+	// ["a", "c"] with a space where SQLite stored ["a","c"]. Only patterns that
+	// span the separator are affected; per-element matching is what the ":each"
+	// modifier is for.
+	if isJSONBColumn(r.resolver.app, field) {
+		if field.Type() == FieldTypeJSON {
+			// preserved from upstream; the jsonb-backed non-json fields are all
+			// NOT NULL DEFAULT, so their null handling is unchanged
+			result.NullFallback = search.NullFallbackDisabled
+		}
 		result.Identifier = dbutils.JSONExtract(r.activeTableAlias+"."+cleanFieldName, "")
 		if r.withMultiMatch {
 			r.multiMatch.ValueIdentifier = dbutils.JSONExtract(r.multiMatchActiveTableAlias+"."+cleanFieldName, "")
@@ -850,4 +867,17 @@ func (r *runner) finalizeActivePropsProcessing(collection *Collection, prop stri
 	}
 
 	return result, nil
+}
+
+// isJSONBColumn reports whether the field's column is stored as jsonb.
+//
+// The field's own ColumnType is the single source of truth, so a future
+// jsonb-backed field type is covered without touching this check. Multi-value
+// select/relation/file fields are jsonb only when they are actually multiple;
+// their single-value form is TEXT and must not be wrapped.
+func isJSONBColumn(app App, field Field) bool {
+	if field == nil {
+		return false
+	}
+	return strings.HasPrefix(strings.ToUpper(field.ColumnType(app)), "JSONB")
 }
