@@ -12,6 +12,78 @@ See [POSTGRES.md](POSTGRES.md) for how the port actually works.
 
 ## Upstream merges
 
+### v0.40.2 - v0.40.5 — partially merged
+
+Four upstream patch releases, mostly fallout from the json/v2 migration plus a
+Go toolchain security bump. 39 Go files, against 148 for v0.40.0.
+
+**Taken**
+
+- **Go 1.27.2.** Upstream raised the minimum for `net/http` security fixes and
+  noted that one is a DoS that can affect PocketBase applications. The builder
+  image was pinned to a Go 1.27.0 digest, so this needed a deliberate digest
+  refresh - pinning means security updates never arrive on their own. All four
+  pinned bases (golang, alpine, postgres, postgres-alpine) were refreshed.
+- Migration deadlock fix when a logs write runs during a migration (#7836),
+  including the new `logger.BlockKey` and the restructured log-write loop.
+- `ClearBootstrap()` / `OnBootstrapClear()`. `ResetBootstrapState()` remains as
+  a deprecated alias, so the fork's existing call sites are unaffected.
+- Nested self-referenced cascade delete fix, and its `SELECT id` projection.
+- `json` field validator now checks json/v2 semantics; record marshalling allows
+  duplicate keys for compliance with data written under json/v1.
+- Stricter CORS wildcard subdomain checks.
+- Index parsing: indexes with no name, and the multiline-column fix.
+- Single-pass filter param replacement, and an error when a param fallback
+  fails to serialise.
+- `routine.SafeWrap` panic stack traces; body-limit short-circuit; `ui/**` and
+  `CHANGELOG.md` match upstream v0.40.5 exactly.
+
+**Adapted, not taken verbatim**
+
+- **`geoDistance()` arccosine clamping.** Upstream wraps the expression in
+  SQLite's two-argument `min()`/`max()`. In Postgres those are aggregates, so
+  the scalar `LEAST()`/`GREATEST()` are required. Verified against a live
+  server:
+
+  | SQL | Postgres |
+  | --- | --- |
+  | `acos(min(1, max(-1, x)))` | `ERROR: function max(integer, numeric) does not exist` |
+  | `acos(LEAST(1, GREATEST(-1, x)))` | works |
+  | `acos(1.0002)` unclamped | `ERROR: input is out of range` |
+
+  The bug upstream fixed is worse here than there: SQLite returns NULL for an
+  out-of-domain arccosine, Postgres raises a hard error that fails the whole
+  query. Taking the fix verbatim would have broken every `geoDistance()` filter.
+- `tools/dbutils/index.go`: upstream's leading `\s*` and multiline-column fixes
+  were adopted, but `\s*where` is kept over upstream's `\s+where` - `)WHERE x`
+  with no space is valid SQL a user can type in the dashboard index editor. The
+  fork's `USING <method>` support is retained for parsing `pg_indexes.indexdef`.
+
+**Deliberately not taken**
+
+- `modernc.org/sqlite` 1.58-1.60.1.
+- `modernc_versions_check.go`, still deleted.
+- `CHANGELOG_16_22.md`; the one-sentence rewordings in upstream's
+  `.github/SECURITY.md` and `CONTRIBUTING.md`, both of which are forked here to
+  point at this repository.
+
+**Note on method, and a gap it exposed**
+
+The 17 colliding files were merged with `git merge-file` three-way against the
+v0.40.1 base rather than hand-patched; 12 merged clean. Hand-patching
+`core/base.go` - 119 lines changed upstream, 194 by the fork - would have been
+guesswork.
+
+That also surfaced a gap left by the previous merge: upstream's deliberately
+invalid-UTF-8 test input in `TestRecordPublicExportAndMarshalJSON`, added in
+v0.40.0, had never reached this fork, because that file was hand-merged and the
+fork's side was kept. `git log -S` confirms it was never present. The test is
+pure in-memory marshalling, so it is safe on Postgres, and upstream's file was
+taken wholesale with only the Postgres SQL expectations re-applied. The fork now
+actually exercises the `AllowInvalidUTF8` behaviour it ships.
+
+---
+
 ### v0.40.0 / v0.40.1 — partially merged
 
 Upstream's biggest change in years: the migration to `encoding/json/v2` and a

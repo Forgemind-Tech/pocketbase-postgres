@@ -114,11 +114,18 @@ var TokenFunctions = map[string]func(
 
 		return &ResolverResult{
 			NullFallback: NullFallbackDisabled,
-			Identifier: `(6371 * acos(` +
+			// The clamping prevents floating point rounding errors for values like
+			// "1.0002" that can occur when comparing identical points, which would
+			// otherwise make acos() return NULL/NaN.
+			//
+			// note: upstream uses SQLite's two-argument min()/max(). In Postgres
+			// those are aggregates, so the scalar equivalents LEAST()/GREATEST()
+			// are required here - min(1, ...) would fail to resolve.
+			Identifier: `(6371 * acos(LEAST(1, GREATEST(-1, ` +
 				`cos(radians(` + latA + `)) * cos(radians(` + latB + `)) * ` +
 				`cos(radians(` + lonB + `) - radians(` + lonA + `)) + ` +
 				`sin(radians(` + latA + `)) * sin(radians(` + latB + `))` +
-				`))`,
+				`))))`,
 			Params: mergeParams(resolvedArgs[0].Params, resolvedArgs[1].Params, resolvedArgs[2].Params, resolvedArgs[3].Params),
 		}, nil
 	},

@@ -9,9 +9,14 @@ import (
 
 var (
 	// note: the optional "USING <method>" clause is matched so that index
-	// definitions read back from Postgres (pg_indexes.indexdef) can be parsed
-	indexRegex       = regexp.MustCompile(`(?i)create\s+(unique\s+)?\s*index\s*(if\s+not\s+exists\s+)?(\S*)\s+on\s+(\S*)\s*(?:using\s+\S+\s*)?\(([\s\S]*?)\)(?:\s*where\s+([\s\S]*?))?\s*$`)
-	indexColumnRegex = regexp.MustCompile(`(?im)^([\s\S]+?)(?:\s+collate\s+([\w]+))?(?:\s+(asc|desc))?$`)
+	// definitions read back from Postgres (pg_indexes.indexdef) can be parsed.
+	//
+	// The leading \s* and the trailing \s*$ come from upstream v0.40.2 (indexes
+	// with a missing name / trailing whitespace). "\s*where" is kept rather than
+	// upstream's "\s+where" because ")WHERE x" with no space is valid SQL and a
+	// user can type it in the dashboard index editor.
+	indexRegex       = regexp.MustCompile(`(?i)\s*create\s+(unique\s+)?\s*index\s*(if\s+not\s+exists\s+)?(\S*)\s+on\s+(\S*)\s*(?:using\s+\S+\s*)?\(([\s\S]*?)\)(?:\s*where\s+([\s\S]*?))?\s*$`)
+	indexColumnRegex = regexp.MustCompile(`(?i)^([\s\S]+?)(?:\s+collate\s+([\w]+))?(?:\s+(asc|desc))?\s*$`)
 )
 
 // IndexColumn represents a single parsed SQL index column.
@@ -191,11 +196,12 @@ func ParseIndex(createIndexExpr string) Index {
 	nameTk.Separators('.')
 
 	nameParts, _ := nameTk.ScanAll()
-	if len(nameParts) == 2 {
+	switch len(nameParts) {
+	case 1:
+		result.IndexName = strings.Trim(nameParts[0], trimChars)
+	case 2:
 		result.SchemaName = strings.Trim(nameParts[0], trimChars)
 		result.IndexName = strings.Trim(nameParts[1], trimChars)
-	} else {
-		result.IndexName = strings.Trim(nameParts[0], trimChars)
 	}
 
 	// TableName
@@ -248,6 +254,11 @@ func ParseIndex(createIndexExpr string) Index {
 			Collate: collate,
 			Sort:    strings.ToUpper(colMatches[3]),
 		})
+	}
+
+	if len(rawColumns) != len(result.Columns) {
+		// unset to trigger validation error
+		result.Columns = []IndexColumn{}
 	}
 
 	// WHERE expression
