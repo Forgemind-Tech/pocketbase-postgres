@@ -77,6 +77,28 @@ COPY --from=build /out/pocketbase /usr/local/bin/pocketbase
 COPY docker/entrypoint.sh /usr/local/bin/pb
 RUN chmod +x /usr/local/bin/pb
 
+# OCI metadata. org.opencontainers.image.source is the one that does real work:
+# GHCR attaches the published package to this repository when a pushed image
+# carries it, and without it the package publishes unlinked - the repo-scoped
+# /pkgs/container/ URL 404s and the package page shows no README or source.
+#
+# .goreleaser.yaml passes these as --label build flags, but this Dockerfile is
+# what the releases are actually built with by hand, so it has to declare them
+# itself. ARG does not cross build stages, so VERSION is re-declared here.
+#
+# Kept last so that changing VERSION or REVISION only rebuilds this layer.
+ARG VERSION=dev
+ARG REVISION=unknown
+LABEL org.opencontainers.image.title="pocketbase-postgres" \
+      org.opencontainers.image.description="PocketBase running on PostgreSQL instead of SQLite" \
+      org.opencontainers.image.source="https://github.com/Forgemind-Tech/pocketbase-postgres" \
+      org.opencontainers.image.url="https://github.com/Forgemind-Tech/pocketbase-postgres" \
+      org.opencontainers.image.documentation="https://github.com/Forgemind-Tech/pocketbase-postgres/blob/master/POSTGRES.md" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.base.name="alpine:3.24" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+
 USER pb
 WORKDIR /pb_data
 EXPOSE 8090
