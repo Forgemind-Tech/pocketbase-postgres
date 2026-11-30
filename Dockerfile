@@ -4,7 +4,7 @@
 #   docker buildx imagetools inspect <image> --format '{{.Manifest.Digest}}'
 
 # ---- build ----------------------------------------------------------------
-FROM golang:1.27-alpine@sha256:f92b6ef800e499660581efdabdf25d9d817a9d124eaf900924f0504e7e27e12d AS build
+FROM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 
 WORKDIR /src
 
@@ -35,14 +35,14 @@ RUN CGO_ENABLED=0 go build -trimpath \
 # libpq gives the same parity in ~30MB, with none of that attack surface.
 # Deleting those files afterwards would not have helped: a file removed in a
 # later layer still exists in the image.
-FROM alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 RUN apk add --no-cache         krb5-libs openldap libsasl libedit zstd-libs lz4-libs         openssl zlib ncurses-libs         ca-certificates         tzdata
 
 # client tools and libpq, taken from the matching Postgres image
-COPY --from=postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873 /usr/local/bin/pg_dump /usr/local/bin/pg_dump
-COPY --from=postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873 /usr/local/bin/psql    /usr/local/bin/psql
-COPY --from=postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873 /usr/local/lib/libpq.so.5 /usr/local/lib/libpq.so.5
+COPY --from=postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 /usr/local/bin/pg_dump /usr/local/bin/pg_dump
+COPY --from=postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 /usr/local/bin/psql    /usr/local/bin/psql
+COPY --from=postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 /usr/local/lib/libpq.so.5 /usr/local/lib/libpq.so.5
 
 # The app never runs as root. All four directories are created up front and
 # owned by it so that a fresh named volume inherits the right ownership.

@@ -75,7 +75,7 @@ byte-identical to upstream so that pulling their changes never conflicts there.
 **To run it:** Docker, and nothing else. The bundle below brings its own
 PostgreSQL.
 
-**To build from source or use it as a Go library:** [Go 1.27.2+](https://go.dev/doc/install)
+**To build from source or use it as a Go library:** [Go 1.27.3+](https://go.dev/doc/install)
 (`go.mod` enforces it — 1.27.2 carries `net/http` security fixes)
 and a PostgreSQL 16 or newer server (the `IS JSON` predicate is used; the bundled
 compose file pins 18).

@@ -530,7 +530,7 @@ cat > compose.yaml <<'COMPOSE_EOF'
 
 services:
   postgres:
-    image: postgres:18@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?}
@@ -658,7 +658,7 @@ migrate_to_bind_mounts() {
     # "docker cp" rather than a bind-mounted helper container: it takes a host
     # path and so works on Windows too, and the copied files land owned by
     # whoever runs it instead of by root.
-    _helper="$(docker create -v "$_vol":/from alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6 true 2>/dev/null)"
+    _helper="$(docker create -v "$_vol":/from alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf true 2>/dev/null)"
     [ -n "$_helper" ] || die "could not create a helper container to read the volume"
     if ! docker cp "$_helper":/from/. ./pb_data/; then
         docker rm -f "$_helper" >/dev/null 2>&1 || true

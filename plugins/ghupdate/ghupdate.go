@@ -1,6 +1,13 @@
 // Package ghupdate implements a new command to selfupdate the current
 // PocketBase executable with the latest GitHub release.
 //
+// Upstream deprecated this in v0.40.6 in favour of a plugins/update that
+// fetches from their own host, because the upstream project left GitHub. This
+// fork keeps ghupdate as its primary update mechanism: its releases are GitHub
+// releases on Forgemind-Tech/pocketbase-postgres, and the replacement speaks a
+// host API this fork does not publish to. Pointing the update command at the
+// upstream host would send users looking for upstream SQLite builds.
+//
 // Example usage:
 //
 //	ghupdate.MustRegister(app, app.RootCmd, ghupdate.Config{})

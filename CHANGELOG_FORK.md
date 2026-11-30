@@ -12,6 +12,53 @@ See [POSTGRES.md](POSTGRES.md) for how the port actually works.
 
 ## Upstream merges
 
+### v0.40.6 — partially merged, and upstream has left GitHub
+
+**Upstream moved off GitHub with this release.** Their README now reads
+"The repo has moved to https://ganigeorgiev.com/pocketbase/pocketbase", and the
+v0.40.6 changelog calls it "most likely the last release here on GitHub".
+
+The new host answers HTTP 200 but is **not a git endpoint** - `git ls-remote`
+fails with "is this a git repository?" - so the `upstream` remote still holds
+everything up to v0.40.6 and will simply go quiet after it. There is nothing to
+track until upstream publishes again, so no tracking strategy is committed to
+here; it has to be worked out before the next upstream release.
+
+**Taken**
+
+- **Go 1.27.3.** Upstream raised the minimum for a certificate verification fix
+  following the eMudhra CA compromise, and advised refreshing `ca-certificates`
+  as well - so all four pinned base images were refreshed in the same change.
+- Thumbnail OOM guard: the source image is rejected above a total pixel count,
+  default 262144000, overridable with `PB_THUMBS_MAX_SOURCE_PIXELS`. Thumbnail
+  generation stays a likely OOM source upstream too; this only reduces the risk.
+  The same commit stops ignoring the error from two `Seek` calls.
+- fileblob bucket-escape checks (`isEscapingPath`) in the local storage driver.
+- goja nil-map workaround in `plugins/jsvm/binds.go` (dop251/goja#822).
+- `golang.org/x/*` and goja bumps; the block now matches upstream exactly.
+- `ui/**` matches upstream v0.40.6 exactly.
+
+**Deliberately not taken**
+
+- **Upstream's switch to `plugins/update`.** v0.40.6 deprecates `ghupdate` and
+  registers a new updater pointed at `https://ganigeorgiev.com`. This fork keeps
+  `ghupdate` with `Owner: Forgemind-Tech`: its releases are GitHub releases, and
+  the replacement speaks a host API this fork does not publish to. Adopting the
+  switch would send users of `pocketbase update` to the upstream host, looking
+  for upstream SQLite builds.
+- The four `plugins/update/*` files. Dead code here, and an unused updater
+  aimed at a third-party host is not worth shipping.
+- Upstream's `ghupdate` deprecation comment, which states it is replaced by the
+  new plugin. That is false in this fork, where it is the primary mechanism, so
+  a fork note explaining why it is kept was written instead.
+- `CHANGELOG_16_22.md`, not present here.
+- `modernc.org/sqlite`: nothing to skip this time - upstream bumped it to 1.61.0
+  and reverted it in the same release after finding a bug.
+
+Only two files collided, and they were exactly the two above.
+
+---
+
 ### v0.40.2 - v0.40.5 — partially merged
 
 Four upstream patch releases, mostly fallout from the json/v2 migration plus a
