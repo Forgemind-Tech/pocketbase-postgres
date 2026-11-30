@@ -30,7 +30,18 @@ require (
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/crypto v0.58.0
 	golang.org/x/image v0.47.0
-	golang.org/x/net v0.61.0
+	// Ahead of upstream v0.40.6, which pins v0.61.0. v0.62.0 carries the fix
+	// for CVE-2026-78661 (HIGH), a denial of service in the x/net/html parser.
+	// It is reachable here: html.Parse runs over stored record content through
+	// the excerpt() field modifier in tools/picker, so any user who can write a
+	// text field can reach it, and over templates in tools/mailer.
+	//
+	// The same release fixes CVE-2026-97045, an XSS in the renderer, which is
+	// NOT reachable here - html.Render is never called anywhere in the tree.
+	//
+	// This is the one place golang.org/x/* deliberately diverges from upstream;
+	// see CHANGELOG_FORK.md. Do not "fix" it back to match upstream.
+	golang.org/x/net v0.62.0
 	golang.org/x/oauth2 v0.37.0
 	golang.org/x/sync v0.24.0
 )

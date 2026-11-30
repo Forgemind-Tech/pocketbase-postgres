@@ -37,7 +37,19 @@ RUN CGO_ENABLED=0 go build -trimpath \
 # later layer still exists in the image.
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
-RUN apk add --no-cache         krb5-libs openldap libsasl libedit zstd-libs lz4-libs         openssl zlib ncurses-libs         ca-certificates         tzdata
+# The Alpine base rootfs ships its own copies of zlib, musl, busybox,
+# libcrypto3 and friends, and "apk add" leaves an already-installed package
+# alone when it already satisfies the constraint. zlib therefore stayed at the
+# rootfs version while a fixed 1.4-r0 sat in the repo (CVE-2026-4738, MEDIUM).
+# Refreshing the alpine digest is not a fix either - the current 3.24 rootfs
+# carries an even older zlib than the pin does. So upgrade what the rootfs
+# brought, then add what we need:
+RUN apk upgrade --no-cache \
+    && apk add --no-cache \
+        krb5-libs openldap libsasl libedit zstd-libs lz4-libs \
+        openssl zlib ncurses-libs \
+        ca-certificates \
+        tzdata
 
 # client tools and libpq, taken from the matching Postgres image
 COPY --from=postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 /usr/local/bin/pg_dump /usr/local/bin/pg_dump

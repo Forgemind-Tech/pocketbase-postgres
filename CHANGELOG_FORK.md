@@ -262,6 +262,40 @@ Cherry-picked rather than merged wholesale.
 
 ## Fork changes
 
+### Security divergences from upstream
+
+Two deliberate departures, both found by scanning the published
+`v0.40.6-pg.1` image. Neither comes from upstream, and neither should be
+reverted to match it.
+
+**`golang.org/x/net` is held one release ahead.** Upstream v0.40.6 pins
+v0.61.0; this fork requires v0.62.0, which carries the fix for
+CVE-2026-78661 (HIGH), a denial of service in the `x/net/html` parser. It is
+reachable here rather than theoretical: `html.Parse` runs over stored record
+content through the `excerpt()` field modifier in `tools/picker`, so any user
+who can write a text field can reach it, and over templates in `tools/mailer`.
+The same x/net release fixes CVE-2026-97045, an XSS in the renderer, which is
+*not* reachable - `html.Render` is never called anywhere in the tree. This is
+the only place `golang.org/x/*` diverges from upstream; the rest of that block
+still matches v0.40.6 exactly.
+
+**The runtime image upgrades its base packages.** The Alpine rootfs ships its
+own `zlib`, `musl`, `busybox`, `libcrypto3` and so on, and `apk add` leaves an
+already-installed package alone when it already satisfies the constraint - so
+`zlib` stayed at the rootfs version while a fixed `1.4-r0` sat in the repo
+(CVE-2026-4738, MEDIUM). Refreshing the pinned alpine digest is not a fix
+either: the current `3.24` rootfs carries an *older* zlib than the pin does.
+Both Dockerfiles therefore run `apk upgrade --no-cache` before `apk add`.
+
+Known and accepted: CVE-2023-36308 (LOW) in `github.com/disintegration/imaging`
+v1.6.2, a panic on a crafted image, reachable through the thumbnail path. There
+is no fixed release, and the dependency is upstream's. v0.40.6's source-pixel
+guard addresses an adjacent risk (OOM), not this panic.
+
+Scanning is not automated - `trivy image <ref>` is what found all of the above.
+Note that the base-package gap is invisible to any check that only reads the
+packages the Dockerfile names.
+
 ### Postgres type casts in filters
 
 Postgres is strictly typed where SQLite is not, and this fork stores several
